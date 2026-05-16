@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>School Sports Network</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="top-header">
+      <a href="#/home" class="brand">SCHOOL <span>SPORTS</span> NETWORK</a>
+      <nav class="main-nav" aria-label="Primary navigation">
+        <a href="#/home" class="nav-link" data-match="/home">Home</a>
+        <a href="#/games" class="nav-link" data-match="/games">Games</a>
+        <a href="#/stats" class="nav-link" data-match="/stats">Stats</a>
+        <a href="#/players" class="nav-link" data-match="/players">Players</a>
+        <a href="#/articles" class="nav-link" data-match="/articles">Articles</a>
+        <a href="#/admin" class="nav-link" data-match="/admin" data-admin-nav hidden>Admin</a>
+      </nav>
+      <div id="clock" class="clock" aria-live="polite"></div>
+    </header>
+
+    <section class="top-score-strip panel">
+      <div class="strip-title-row">
+        <h2>Top Live Games</h2>
+        <a href="#/games" class="view-all">View all</a>
+      </div>
+      <div id="top-games" class="top-games" aria-label="Live games"></div>
+    </section>
+
+    <main class="layout">
+      <section id="page-root" class="panel page-root" aria-live="polite"></section>
+
+      <aside class="panel sidebar">
+        <section id="profile-card" class="profile-card"></section>
+
+        <section class="side-section">
+          <div class="side-head">
+            <h3>Followed Players</h3>
+            <a href="#/players">Manage</a>
+          </div>
+          <ul id="followed-players" class="side-list"></ul>
+        </section>
+
+        <section class="side-section">
+          <div class="side-head">
+            <h3>Followed Teams</h3>
+            <a href="#/teams">Manage</a>
+          </div>
+          <ul id="followed-teams" class="side-list"></ul>
+        </section>
+
+        <section class="side-section">
+          <div class="side-head">
+            <h3>Trending</h3>
+            <a href="#/trending">More</a>
+          </div>
+          <ul id="trending-list" class="side-list"></ul>
+        </section>
+      </aside>
+    </main>
+
+    <dialog id="profile-dialog" class="profile-dialog">
+      <form id="profile-form" class="profile-form" method="dialog">
+        <h2>Create your account</h2>
+        <p>Set your school sports profile to personalize your feed.</p>
+        <label>
+          Name
+          <input name="name" required maxlength="40" />
+        </label>
+        <label>
+          Favorite Player
+          <input name="favoritePlayer" required maxlength="50" />
+        </label>
+        <label>
+          Favorite Team
+          <input name="favoriteTeam" required maxlength="50" />
+        </label>
+        <button type="submit">Save Profile</button>
+      </form>
+    </dialog>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="supabase-config.js"></script>
+    <script src="backend-sync.js"></script>
+    <script src="script.js"></script>
+  </body>
+</html>

@@ -1,0 +1,823 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Unified Live Dashboard</title>
+    <style>
+      :root {
+        --bg: #0f1118;
+        --panel: #171b27;
+        --line: #2f3850;
+        --text: #ecf1ff;
+        --muted: #98a3be;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 12px;
+        background: radial-gradient(circle at top, #1c2233 0%, var(--bg) 45%);
+        color: var(--text);
+        font-family: Barlow, system-ui, sans-serif;
+      }
+      .wrap { display: grid; gap: 10px; }
+      .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px; }
+      .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+      select, input, button { border: 1px solid #445271; border-radius: 8px; padding: 8px; background: #121a2b; color: #ecf1ff; font: inherit; }
+      button { cursor: pointer; font-weight: 700; }
+      .primary { background: #c41016; border-color: #c41016; }
+      .small { color: var(--muted); font-size: 12px; }
+      .top { display: grid; grid-template-columns: 1.4fr 1fr; gap: 10px; }
+      .scoreboard { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; }
+      .team-box { border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+      .team-title { font-size: 19px; font-weight: 800; }
+      .score { font-size: 52px; font-weight: 900; line-height: 1; margin: 8px 0; }
+      .clock { font-size: 44px; font-weight: 900; letter-spacing: .03em; text-align: center; }
+      .status { text-align: center; font-size: 15px; font-weight: 700; color: #cfd8f3; }
+      .quarter { text-align: center; font-size: 14px; font-weight: 700; color: #f2c366; }
+      .actions { display: grid; grid-template-columns: repeat(7, minmax(110px, 1fr)); gap: 8px; }
+      .made { background: #2e6c3f; }
+      .miss { background: #7a3030; }
+      .neutral { background: #2b354e; }
+      .players { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+      .list { border: 1px solid var(--line); border-radius: 10px; padding: 8px; max-height: 250px; overflow: auto; }
+      .player-item { width: 100%; text-align: left; margin-bottom: 6px; }
+      .player-item.active { outline: 2px solid #7193d1; }
+      .play-wrap { max-height: 270px; overflow: auto; }
+      table { width: 100%; border-collapse: collapse; }
+      th, td { border: 1px solid var(--line); padding: 6px; font-size: 13px; }
+      .shot-wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+      .court {
+        position: relative;
+        width: 100%;
+        aspect-ratio: 500/470;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        overflow: hidden;
+        background: #ececee;
+      }
+      .court svg { width: 100%; height: 100%; display: block; }
+      .shot {
+        position: absolute;
+        width: 22px;
+        height: 22px;
+        margin-left: -11px;
+        margin-top: -11px;
+        border-radius: 999px;
+        display: grid;
+        place-items: center;
+        font-size: 12px;
+        font-weight: 900;
+        color: #fff;
+        pointer-events: none;
+      }
+      .shot.make { background: #42a447; }
+      .shot.miss { background: #ea4747; }
+      .msg { min-height: 16px; font-size: 13px; font-weight: 700; }
+      @media (max-width: 1180px) {
+        .top, .players, .shot-wrap { grid-template-columns: 1fr; }
+        .actions { grid-template-columns: repeat(3, minmax(110px, 1fr)); }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="panel row">
+        <strong>Unified Live Dashboard</strong>
+        <label>Game <select id="gameSelect"></select></label>
+        <label>Game Label <input id="gameLabel" placeholder="Type game title" /></label>
+        <label>Status <select id="statusSelect"><option>Scheduled</option><option>Live</option><option>Final</option></select></label>
+        <label>Clock <input id="clockInput" value="12:00" /></label>
+        <label>Min/Qtr <input id="quarterLen" type="number" min="1" step="1" value="12" style="width:74px" /></label>
+        <button id="saveCore" class="primary">Save Core</button>
+        <button id="undoBtn">Undo</button>
+      </div>
+
+      <div class="panel row">
+        <button data-qstart="1">Q1 Start</button>
+        <button data-qstart="2">Q2 Start</button>
+        <button data-qstart="3">Q3 Start</button>
+        <button data-qstart="4">Q4 Start</button>
+        <button id="startClock">Start</button>
+        <button id="pauseClock">Pause</button>
+        <button id="resetQuarterShots">Reset Quarter Spots</button>
+        <span class="small">Flow: 1) action 2) player 3) tap court (for shots)</span>
+      </div>
+
+      <div class="top">
+        <div class="panel">
+          <div class="scoreboard">
+            <div class="team-box">
+              <div id="awayName" class="team-title">Away</div>
+              <div id="awayScore" class="score">0</div>
+              <div class="row"><button data-score="away:-1">-1</button><button data-score="away:1">+1</button><button data-score="away:2">+2</button><button data-score="away:3">+3</button></div>
+              <div class="row"><label>Fouls <input id="awayFouls" type="number" min="0" step="1" /></label><label>TO <input id="awayTO" type="number" min="0" step="1" /></label></div>
+            </div>
+            <div>
+              <div id="clockLabel" class="clock">12:00</div>
+              <div id="statusLabel" class="status">Scheduled</div>
+              <div id="quarterLabel" class="quarter">Q1</div>
+              <p id="selection" class="small" style="text-align:center;">No pending action</p>
+            </div>
+            <div class="team-box">
+              <div id="homeName" class="team-title">Home</div>
+              <div id="homeScore" class="score">0</div>
+              <div class="row"><button data-score="home:-1">-1</button><button data-score="home:1">+1</button><button data-score="home:2">+2</button><button data-score="home:3">+3</button></div>
+              <div class="row"><label>Fouls <input id="homeFouls" type="number" min="0" step="1" /></label><label>TO <input id="homeTO" type="number" min="0" step="1" /></label></div>
+            </div>
+          </div>
+          <p id="msg" class="msg"></p>
+        </div>
+
+        <div class="panel">
+          <h3>Play-by-Play (Live)</h3>
+          <div class="play-wrap">
+            <table><thead><tr><th>Time</th><th>Play</th></tr></thead><tbody id="pbp"></tbody></table>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3>Home Actions (Action First)</h3>
+        <div class="actions" id="homeActions">
+          <button class="made" data-act="2PM" data-team="home">2PT Made</button>
+          <button class="miss" data-act="2PA_MISS" data-team="home">2PT Miss</button>
+          <button class="made" data-act="3PM" data-team="home">3PT Made</button>
+          <button class="miss" data-act="3PA_MISS" data-team="home">3PT Miss</button>
+          <button class="made" data-act="FTM" data-team="home">FT Made</button>
+          <button class="miss" data-act="FTA_MISS" data-team="home">FT Miss</button>
+          <button class="neutral" data-act="OREB" data-team="home">OReb</button>
+          <button class="neutral" data-act="DREB" data-team="home">DReb</button>
+          <button class="neutral" data-act="AST" data-team="home">Assist</button>
+          <button class="neutral" data-act="STL" data-team="home">Steal</button>
+          <button class="neutral" data-act="BLK" data-team="home">Block</button>
+          <button class="neutral" data-act="TOV" data-team="home">Turnover</button>
+          <button class="neutral" data-act="FOUL" data-team="home">Foul</button>
+          <button class="neutral" data-act="TIMEOUT" data-team="home">Timeout</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3>Away Team Quick Actions (No Player Select)</h3>
+        <div class="actions" id="awayQuickActions">
+          <button class="made" data-act="2PM" data-team="away">Away 2PT Made</button>
+          <button class="miss" data-act="2PA_MISS" data-team="away">Away 2PT Miss</button>
+          <button class="made" data-act="3PM" data-team="away">Away 3PT Made</button>
+          <button class="miss" data-act="3PA_MISS" data-team="away">Away 3PT Miss</button>
+          <button class="made" data-act="FTM" data-team="away">Away FT Made</button>
+          <button class="miss" data-act="FTA_MISS" data-team="away">Away FT Miss</button>
+          <button class="neutral" data-act="FOUL" data-team="away">Away Foul</button>
+        </div>
+      </div>
+
+      <div class="players">
+        <div class="panel">
+          <h3>Home Players</h3>
+          <div id="homePlayers" class="list"></div>
+        </div>
+        <div class="panel">
+          <h3>Shot Location (Tap Court)</h3>
+          <div class="shot-wrap">
+            <div class="court" id="court">
+              <svg viewBox="0 0 500 470" aria-hidden="true">
+                <rect x="8" y="8" width="484" height="454" fill="#e9e9ea" stroke="#111" stroke-width="4"/>
+                <rect x="190" y="20" width="120" height="120" fill="none" stroke="#111" stroke-width="4"/>
+                <path d="M 190 140 A 60 60 0 0 0 310 140" fill="none" stroke="#111" stroke-width="4"/>
+                <path d="M 75 8 L 75 170 Q 250 438 425 170 L 425 8" fill="none" stroke="#111" stroke-width="4"/>
+                <circle cx="250" cy="34" r="8" fill="none" stroke="#111" stroke-width="4"/>
+                <path d="M 220 450 A 30 30 0 0 1 280 450" fill="none" stroke="#111" stroke-width="4"/>
+              </svg>
+            </div>
+            <div>
+              <p class="small">Tap on the half-court after selecting an action. Made shots place a ✓ marker, missed shots place an X marker.</p>
+              <p class="small">Quarter reset clears only current-quarter spots.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="supabase-config.js"></script>
+    <script src="backend-sync.js"></script>
+    <script>
+      const STORAGE_ADMIN = 'schoolSportsAdminData';
+      const STORAGE_GAME = 'gameState';
+      let backendSocket = null;
+
+      const S = {
+        base: null,
+        admin: {},
+        selectedGameId: '',
+        selectedPlayerId: '',
+        pendingAction: null,
+        pendingTeam: null,
+        currentQuarter: 1,
+        quarterLen: 12,
+        timer: null,
+        undo: []
+      };
+
+      const E = {
+        game: document.getElementById('gameSelect'),
+        gameLabel: document.getElementById('gameLabel'),
+        status: document.getElementById('statusSelect'),
+        clock: document.getElementById('clockInput'),
+        qLen: document.getElementById('quarterLen'),
+        homeName: document.getElementById('homeName'),
+        awayName: document.getElementById('awayName'),
+        homeScore: document.getElementById('homeScore'),
+        awayScore: document.getElementById('awayScore'),
+        homeFouls: document.getElementById('homeFouls'),
+        awayFouls: document.getElementById('awayFouls'),
+        homeTO: document.getElementById('homeTO'),
+        awayTO: document.getElementById('awayTO'),
+        clockLabel: document.getElementById('clockLabel'),
+        statusLabel: document.getElementById('statusLabel'),
+        quarterLabel: document.getElementById('quarterLabel'),
+        selection: document.getElementById('selection'),
+        pbp: document.getElementById('pbp'),
+        msg: document.getElementById('msg'),
+        homePlayers: document.getElementById('homePlayers'),
+        court: document.getElementById('court')
+      };
+
+      const SHOT_ACTIONS = new Set(['2PM','2PA_MISS','3PM','3PA_MISS']);
+
+      function showMsg(t, err=false){ E.msg.textContent=t; E.msg.style.color = err ? '#ff7878' : '#9cf8b8'; }
+      function renderLocked(message){
+        document.body.innerHTML = `
+          <div class="wrap">
+            <div class="panel">
+              <h1>Operator Access Required</h1>
+              <p class="small">This live dashboard is only available to signed-in operators.</p>
+              <p>${esc(message || 'Sign-in is required.')}</p>
+              <p><a href="./index.html#/home" style="color:#9cf8b8;">Return to public site</a></p>
+            </div>
+          </div>
+        `;
+      }
+      function toInt(v,d=0){ const n=parseInt(v,10); return Number.isFinite(n)?n:d; }
+      function nn(v,d=0){ return Math.max(0,toInt(v,d)); }
+      function toNum(v,d=0){ const n=parseFloat(v); return Number.isFinite(n)?n:d; }
+      function clampPct(v){ return Math.max(0,Math.min(100,toNum(v,0))); }
+      function deep(v){ return JSON.parse(JSON.stringify(v)); }
+      function esc(v){ return String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;'); }
+      function read(k,f){ try{ const r=localStorage.getItem(k); return r?JSON.parse(r):f; }catch{return f;} }
+      function write(k,v){ localStorage.setItem(k, JSON.stringify(v)); }
+
+      function normClock(v){
+        const m=String(v||'12:00').trim().match(/^(\d{1,2}):(\d{1,2})$/);
+        if(!m) return '12:00';
+        const mm=String(Math.max(0,toInt(m[1],12))).padStart(2,'0');
+        const ss=String(Math.min(59,Math.max(0,toInt(m[2],0)))).padStart(2,'0');
+        return `${mm}:${ss}`;
+      }
+
+      async function boot(){
+        S.base = await loadBase();
+        S.admin = read(STORAGE_ADMIN, {});
+        fillGameOptions();
+        S.selectedGameId = E.game.value;
+        hydrateGame();
+        bind();
+        connectBackend();
+      }
+
+      async function loadBase(){
+        if (window.SSNBackend?.enabled) {
+          return window.SSNBackend.bootstrap();
+        }
+        const [teams, players, games, gamecast, boxScores] = await Promise.all([
+          fetch('data/teams.json').then(r=>r.json()),
+          fetch('data/players.json').then(r=>r.json()),
+          fetch('data/games.json').then(r=>r.json()),
+          fetch('data/gamecast.json').then(r=>r.json()),
+          fetch('data/boxscores.json').then(r=>r.json())
+        ]);
+        return {teams, players, games, gamecast, boxScores, gameShots:{}, gameMetrics:{}};
+      }
+
+      function eff(key){ return S.admin[key] && (Array.isArray(S.admin[key]) || typeof S.admin[key]==='object') ? S.admin[key] : S.base[key]; }
+      function games(){ return eff('games') || []; }
+      function players(){ return eff('players') || []; }
+      function gamecast(){ return eff('gamecast') || {}; }
+      function boxScores(){ return eff('boxScores') || {}; }
+      function gameShots(){ return eff('gameShots') || {}; }
+
+      function findGame(){ return games().find(g=>g.id===S.selectedGameId); }
+
+      function fillGameOptions(){
+        const active = S.selectedGameId || E.game.value;
+        E.game.innerHTML = games().map(g=>{
+          const label = g.displayName || `${g.id}: ${g.away?.team||'Away'} @ ${g.home?.team||'Home'}`;
+          return `<option value="${g.id}">${esc(label)}</option>`;
+        }).join('');
+        if (active && games().some(g => g.id === active)) {
+          E.game.value = active;
+        }
+      }
+
+      function hydrateGame(){
+        const g=findGame(); if(!g) return;
+        const gs = read(STORAGE_GAME, {});
+        const snap = gs[S.selectedGameId] || {};
+
+        S.currentQuarter = nn(snap.currentQuarter ?? g.currentQuarter ?? 1, 1);
+        S.quarterLen = nn(snap.quarterLen ?? g.quarterLen ?? 12, 12);
+
+        E.gameLabel.value = g.displayName || '';
+        E.status.value = snap.gameStatus || g.gameStatus || (g.live ? 'Live' : 'Scheduled');
+        E.clock.value = normClock(snap.timeRemaining || g.timeRemaining || `${String(S.quarterLen).padStart(2,'0')}:00`);
+        E.homeName.textContent = g.home?.team || 'Home';
+        E.awayName.textContent = g.away?.team || 'Away';
+        E.homeScore.textContent = String(nn(snap.homeScore, nn(g.home?.score,0)));
+        E.awayScore.textContent = String(nn(snap.awayScore, nn(g.away?.score,0)));
+        E.homeFouls.value = String(nn(snap.homeFouls, nn(g.home?.fouls,0)));
+        E.awayFouls.value = String(nn(snap.awayFouls, nn(g.away?.fouls,0)));
+        E.homeTO.value = String(nn(snap.homeTimeouts, nn(g.home?.timeouts,0)));
+        E.awayTO.value = String(nn(snap.awayTimeouts, nn(g.away?.timeouts,0)));
+        E.qLen.value = String(S.quarterLen);
+
+        E.clockLabel.textContent = E.clock.value;
+        E.statusLabel.textContent = E.status.value;
+        E.quarterLabel.textContent = `Q${S.currentQuarter}`;
+
+        buildHomePlayers(g);
+        renderPbp();
+        renderShots();
+        updateSelectionText();
+      }
+
+      function buildHomePlayers(g){
+        const home = players().filter(p=>p.teamId===g.home?.teamId);
+        E.homePlayers.innerHTML = home.map(p=>`<button class="player-item" data-player="${p.id}">#${p.number ?? ''} ${esc(p.name)}</button>`).join('');
+        paintPlayerSelection();
+      }
+
+      function paintPlayerSelection(){
+        document.querySelectorAll('.player-item').forEach(btn=>btn.classList.toggle('active', btn.dataset.player===S.selectedPlayerId));
+      }
+
+      function updateSelectionText(){
+        const p = players().find(x=>x.id===S.selectedPlayerId);
+        if(!S.pendingAction){
+          E.selection.textContent = p ? `Selected player: ${p.name}` : 'No pending action';
+          return;
+        }
+        const side = S.pendingTeam === 'away' ? 'Away' : 'Home';
+        const req = SHOT_ACTIONS.has(S.pendingAction) ? 'Tap court to place shot' : 'Select player to complete';
+        E.selection.textContent = `Pending: ${side} ${S.pendingAction} | ${req}`;
+      }
+
+      function bind(){
+        E.game.addEventListener('change', ()=>{
+          S.selectedGameId = E.game.value;
+          S.selectedPlayerId = '';
+          S.pendingAction = null;
+          S.pendingTeam = null;
+          hydrateGame();
+        });
+
+        document.getElementById('saveCore').addEventListener('click', ()=>saveCore(true));
+        document.getElementById('undoBtn').addEventListener('click', undoLast);
+        document.getElementById('startClock').addEventListener('click', startClock);
+        document.getElementById('pauseClock').addEventListener('click', pauseClock);
+        document.getElementById('resetQuarterShots').addEventListener('click', resetQuarterShots);
+
+        document.querySelectorAll('[data-qstart]').forEach(btn=>btn.addEventListener('click', ()=>startQuarter(nn(btn.dataset.qstart,1))));
+        document.querySelectorAll('[data-act]').forEach(btn=>btn.addEventListener('click', ()=>selectAction(btn.dataset.act, btn.dataset.team)));
+
+        document.body.addEventListener('click', (e)=>{
+          const t=e.target;
+          if(!(t instanceof HTMLElement)) return;
+
+          if(t.dataset.player){
+            S.selectedPlayerId = t.dataset.player;
+            paintPlayerSelection();
+            updateSelectionText();
+
+            if(S.pendingAction && !SHOT_ACTIONS.has(S.pendingAction)) {
+              commitAction();
+            }
+            return;
+          }
+
+          if(t.dataset.score){
+            const [side, d]=t.dataset.score.split(':');
+            const label = side==='home' ? E.homeScore : E.awayScore;
+            label.textContent = String(Math.max(0, nn(label.textContent,0) + toInt(d,0)));
+            saveCore(false);
+          }
+        });
+
+        E.court.addEventListener('click', (e)=>{
+          if(!S.pendingAction || !SHOT_ACTIONS.has(S.pendingAction)) return;
+          const rect = E.court.getBoundingClientRect();
+          const x = Math.min(1, Math.max(0, (e.clientX-rect.left)/rect.width));
+          const y = Math.min(1, Math.max(0, (e.clientY-rect.top)/rect.height));
+          commitAction({x,y});
+        });
+
+        window.addEventListener('storage', (e)=>{
+          if (window.SSNBackend?.enabled) return;
+          if(e.key !== STORAGE_ADMIN && e.key !== STORAGE_GAME) return;
+          S.admin = read(STORAGE_ADMIN, {});
+          hydrateGame();
+          showMsg('Synced from another tab');
+        });
+      }
+
+      function connectBackend(){
+        if (!window.SSNBackend?.enabled || backendSocket) return;
+        backendSocket = window.SSNBackend.connectWebSocket(async (payload) => {
+          if (!payload || (payload.type !== 'state_changed' && payload.type !== 'connected')) return;
+          S.base = await loadBase();
+          S.admin = {};
+          fillGameOptions();
+          hydrateGame();
+          showMsg('Synced from backend');
+        });
+
+        if (backendSocket) {
+          backendSocket.addEventListener('close', () => {
+            backendSocket = null;
+            window.setTimeout(connectBackend, 1500);
+          });
+        }
+      }
+
+      function selectAction(action, team){
+        S.pendingAction = action;
+        S.pendingTeam = team || 'home';
+
+        // Away quick actions do not require player selection.
+        if (S.pendingTeam === 'away' && !SHOT_ACTIONS.has(action)) {
+          commitAction();
+          return;
+        }
+
+        if (S.pendingTeam === 'away' && SHOT_ACTIONS.has(action)) {
+          showMsg('Tap the court to place away shot location.');
+          updateSelectionText();
+          return;
+        }
+
+        if (S.pendingTeam === 'home' && S.selectedPlayerId && !SHOT_ACTIONS.has(action)) {
+          commitAction();
+          return;
+        }
+
+        showMsg(`Action selected: ${action}. Now pick player${SHOT_ACTIONS.has(action) ? ', then tap court.' : '.'}`);
+        updateSelectionText();
+      }
+
+      function commitAction(shotPoint=null){
+        const g = findGame();
+        if(!g || !S.pendingAction) return;
+
+        if (S.pendingTeam === 'home' && !S.selectedPlayerId) {
+          showMsg('Select home player first.', true);
+          return;
+        }
+
+        if (SHOT_ACTIONS.has(S.pendingAction) && !shotPoint) {
+          showMsg('Tap court to mark shot location.', true);
+          return;
+        }
+
+        snapshotUndo();
+
+        const action = S.pendingAction;
+        const team = S.pendingTeam;
+        const player = team === 'home' ? players().find(p=>p.id===S.selectedPlayerId) : null;
+        const clock = normClock(E.clock.value);
+
+        let textActor = team === 'away' ? (g.away?.team || 'Away') : (player?.name || 'Home Player');
+        let playText = '';
+
+        const row = team === 'home' ? ensurePlayerRow(player) : null;
+
+        if(action==='2PM'){ if(row) row.pts +=2; addPoints(team,2); playText=`${textActor} - 2PT Made`; }
+        if(action==='2PA_MISS'){ playText=`${textActor} - 2PT Missed`; }
+        if(action==='3PM'){ if(row) row.pts +=3; addPoints(team,3); playText=`${textActor} - 3PT Made`; }
+        if(action==='3PA_MISS'){ playText=`${textActor} - 3PT Missed`; }
+        if(action==='FTM'){ if(row) row.pts +=1; addPoints(team,1); playText=`${textActor} - Free Throw Made`; }
+        if(action==='FTA_MISS'){ playText=`${textActor} - Free Throw Missed`; }
+        if(action==='OREB'){ if(row) row.reb +=1; playText=`${textActor} - Offensive Rebound`; }
+        if(action==='DREB'){ if(row) row.reb +=1; playText=`${textActor} - Defensive Rebound`; }
+        if(action==='AST'){ if(row) row.ast +=1; playText=`${textActor} - Assist`; }
+        if(action==='STL'){ if(row) row.stl +=1; playText=`${textActor} - Steal`; }
+        if(action==='BLK'){ if(row) row.blk +=1; playText=`${textActor} - Block`; }
+        if(action==='TOV'){ if(row) row.tov +=1; playText=`${textActor} - Turnover`; }
+        if(action==='FOUL'){
+          if(row) row.pf +=1;
+          if(team==='home') E.homeFouls.value = String(nn(E.homeFouls.value,0)+1);
+          else E.awayFouls.value = String(nn(E.awayFouls.value,0)+1);
+          playText=`${textActor} - Foul`;
+        }
+        if(action==='TIMEOUT'){
+          if(team==='home') E.homeTO.value = String(Math.max(0,nn(E.homeTO.value,0)-1));
+          else E.awayTO.value = String(Math.max(0,nn(E.awayTO.value,0)-1));
+          playText=`${textActor} - Timeout`;
+        }
+
+        if(row){
+          row.min = Math.max(row.min, deriveMinPlayed());
+          row.tsPct = clampPct((row.fgPct + row.threePct + row.ftPct) / 3);
+          row.usg = clampPct(row.usg + 0.6);
+        }
+
+        if (SHOT_ACTIONS.has(action) && shotPoint) {
+          ensureGameShots();
+          if(!Array.isArray(S.admin.gameShots[S.selectedGameId])) S.admin.gameShots[S.selectedGameId] = [];
+          const made = action==='2PM' || action==='3PM';
+          S.admin.gameShots[S.selectedGameId].push({
+            x: shotPoint.x,
+            y: shotPoint.y,
+            made,
+            quarter: S.currentQuarter,
+            time: clock,
+            playerId: player?.id || '',
+            player: player?.name || textActor
+          });
+        }
+
+        pushPlay(`${clock} - ${playText}`);
+        updateLeaders();
+        saveCore(false);
+        persistAdmin();
+        renderPbp();
+        renderShots();
+
+        S.pendingAction = null;
+        S.pendingTeam = null;
+        updateSelectionText();
+        showMsg(`Logged: ${playText}`);
+      }
+
+      function deriveMinPlayed(){
+        const c = normClock(E.clock.value);
+        const [m,s] = c.split(':').map(n=>toInt(n,0));
+        const elapsed = S.quarterLen - (m + s/60);
+        return Math.max(0, Math.round(elapsed));
+      }
+
+      function ensureBoxScores(){
+        if(!S.admin.boxScores || typeof S.admin.boxScores!=='object') S.admin.boxScores = deep(boxScores());
+        if(!Array.isArray(S.admin.boxScores[S.selectedGameId])) S.admin.boxScores[S.selectedGameId] = deep((boxScores()[S.selectedGameId] || []));
+      }
+
+      function ensureGamecast(){
+        if(!S.admin.gamecast || typeof S.admin.gamecast!=='object') S.admin.gamecast = deep(gamecast());
+        if(!Array.isArray(S.admin.gamecast[S.selectedGameId])) S.admin.gamecast[S.selectedGameId] = deep((gamecast()[S.selectedGameId] || []));
+      }
+
+      function ensureGames(){
+        if(!Array.isArray(S.admin.games)) S.admin.games = deep(games());
+      }
+
+      function ensureGameShots(){
+        if(!S.admin.gameShots || typeof S.admin.gameShots!=='object') S.admin.gameShots = deep(gameShots());
+      }
+
+      function ensurePlayerRow(player){
+        ensureBoxScores();
+        let row = S.admin.boxScores[S.selectedGameId].find(r=>r.playerId===player.id);
+        if(!row){
+          row = { playerId: player.id, player: player.name, teamId: player.teamId, min:0, pts:0, reb:0, ast:0, stl:0, blk:0, tov:0, pf:0, plusMinus:0, fgPct:0, threePct:0, ftPct:0, tsPct:0, usg:0 };
+          S.admin.boxScores[S.selectedGameId].push(row);
+        }
+        ['min','pts','reb','ast','stl','blk','tov','pf'].forEach(k=>row[k]=nn(row[k],0));
+        ['plusMinus','fgPct','threePct','ftPct','tsPct','usg'].forEach(k=>row[k]=toNum(row[k],0));
+        return row;
+      }
+
+      function addPoints(side, n){
+        const label = side==='home' ? E.homeScore : E.awayScore;
+        label.textContent = String(nn(label.textContent,0) + n);
+      }
+
+      function pushPlay(line){
+        ensureGamecast();
+        S.admin.gamecast[S.selectedGameId].unshift(line);
+        if(S.admin.gamecast[S.selectedGameId].length > 120) S.admin.gamecast[S.selectedGameId].pop();
+      }
+
+      function renderPbp(){
+        const rows = (S.admin.gamecast?.[S.selectedGameId] || gamecast()[S.selectedGameId] || []);
+        E.pbp.innerHTML = rows.map(line=>{
+          const parts = String(line).split(' - ');
+          const t = parts.length > 1 ? parts.shift() : '';
+          const txt = parts.join(' - ') || line;
+          return `<tr><td>${esc(t)}</td><td>${esc(txt)}</td></tr>`;
+        }).join('');
+      }
+
+      function renderShots(){
+        E.court.querySelectorAll('.shot').forEach(n=>n.remove());
+        const rows = (S.admin.gameShots?.[S.selectedGameId] || gameShots()[S.selectedGameId] || []);
+        rows.forEach(shot=>{
+          const span = document.createElement('span');
+          span.className = `shot ${shot.made ? 'make' : 'miss'}`;
+          span.style.left = `${(toNum(shot.x,0.5)*100).toFixed(2)}%`;
+          span.style.top = `${(toNum(shot.y,0.5)*100).toFixed(2)}%`;
+          span.textContent = shot.made ? '✔' : 'X';
+          span.title = `${shot.player || 'Shot'} ${shot.made ? 'made' : 'missed'} Q${shot.quarter || 1}`;
+          E.court.appendChild(span);
+        });
+      }
+
+      function updateLeaders(){
+        ensureGames();
+        ensureBoxScores();
+        const rows = S.admin.boxScores[S.selectedGameId] || [];
+        if(!rows.length) return;
+        const p=[...rows].sort((a,b)=>(b.pts||0)-(a.pts||0))[0];
+        const r=[...rows].sort((a,b)=>(b.reb||0)-(a.reb||0))[0];
+        const idx = S.admin.games.findIndex(g=>g.id===S.selectedGameId);
+        if(idx>=0) S.admin.games[idx].leaders = `${p.player} ${p.pts||0} PTS, ${r.player} ${r.reb||0} REB`;
+      }
+
+      function saveCore(withMsg=true){
+        ensureGames();
+        const idx = S.admin.games.findIndex(g=>g.id===S.selectedGameId);
+        if(idx<0) return;
+        const g = S.admin.games[idx];
+
+        S.quarterLen = nn(E.qLen.value, 12);
+        const clock = normClock(E.clock.value);
+        const status = E.status.value;
+
+        S.admin.games[idx] = {
+          ...g,
+          displayName: E.gameLabel.value.trim() || g.displayName || '',
+          gameStatus: status,
+          status: status === 'Live' ? `Q${S.currentQuarter} ${clock}` : status,
+          currentQuarter: S.currentQuarter,
+          quarterLen: S.quarterLen,
+          timeRemaining: clock,
+          live: status === 'Live',
+          home: { ...g.home, score: nn(E.homeScore.textContent,0), fouls: nn(E.homeFouls.value,0), timeouts: nn(E.homeTO.value,0) },
+          away: { ...g.away, score: nn(E.awayScore.textContent,0), fouls: nn(E.awayFouls.value,0), timeouts: nn(E.awayTO.value,0) }
+        };
+
+        const saved = S.admin.games[idx];
+        E.clockLabel.textContent = saved.timeRemaining;
+        E.statusLabel.textContent = saved.gameStatus;
+        E.quarterLabel.textContent = `Q${S.currentQuarter}`;
+
+        const gs = read(STORAGE_GAME, {});
+        gs[S.selectedGameId] = {
+          gameStatus: saved.gameStatus,
+          timeRemaining: saved.timeRemaining,
+          currentQuarter: S.currentQuarter,
+          quarterLen: S.quarterLen,
+          homeScore: saved.home.score,
+          awayScore: saved.away.score,
+          homeTeamId: saved.home.teamId || '',
+          awayTeamId: saved.away.teamId || '',
+          homeFouls: saved.home.fouls,
+          awayFouls: saved.away.fouls,
+          homeTimeouts: saved.home.timeouts,
+          awayTimeouts: saved.away.timeouts,
+          manual: true
+        };
+
+        write(STORAGE_GAME, gs);
+        persistAdmin();
+        fillGameOptions();
+
+        if(withMsg) showMsg('Saved and synced.');
+      }
+
+      function persistAdmin(){
+        write(STORAGE_ADMIN, S.admin);
+        if (window.SSNBackend?.enabled) {
+          const snapshot = {
+            games: S.admin.games || games(),
+            boxScores: S.admin.boxScores || boxScores(),
+            gamecast: S.admin.gamecast || gamecast(),
+            gameShots: S.admin.gameShots || gameShots(),
+            gameMetrics: S.admin.gameMetrics || {}
+          };
+          window.SSNBackend.pushSnapshot(snapshot).catch((error) => {
+            console.error('Failed to sync live snapshot.', error);
+            showMsg(`Backend sync failed: ${error.message}`, true);
+          });
+        }
+      }
+
+      function tick(){
+        if(E.status.value !== 'Live') return;
+        const [m,s] = normClock(E.clock.value).split(':').map(n=>toInt(n,0));
+        const total = Math.max(0, m*60 + s - 1);
+        const mm = String(Math.floor(total/60)).padStart(2,'0');
+        const ss = String(total%60).padStart(2,'0');
+        E.clock.value = `${mm}:${ss}`;
+
+        if(total===0){
+          pauseClock();
+          E.status.value = 'Scheduled';
+          pushPlay(`${E.clock.value} - Quarter ${S.currentQuarter} End. Score ${E.homeScore.textContent}-${E.awayScore.textContent}`);
+          renderPbp();
+        }
+
+        saveCore(false);
+      }
+
+      function startClock(){
+        if(S.timer) return;
+        E.status.value = 'Live';
+        saveCore(false);
+        S.timer = setInterval(tick, 1000);
+        showMsg('Clock running');
+      }
+
+      function pauseClock(){
+        if(!S.timer) return;
+        clearInterval(S.timer);
+        S.timer = null;
+        showMsg('Clock paused');
+      }
+
+      function startQuarter(q){
+        pauseClock();
+        S.currentQuarter = q;
+        S.quarterLen = nn(E.qLen.value, 12);
+        E.clock.value = `${String(S.quarterLen).padStart(2,'0')}:00`;
+        E.status.value = 'Live';
+        pushPlay(`${E.clock.value} - Quarter ${q} Start`);
+        renderPbp();
+        saveCore(false);
+        startClock();
+      }
+
+      function resetQuarterShots(){
+        ensureGameShots();
+        const arr = (S.admin.gameShots[S.selectedGameId] || []);
+        S.admin.gameShots[S.selectedGameId] = arr.filter(s=>nn(s.quarter,1) !== S.currentQuarter);
+        pushPlay(`${normClock(E.clock.value)} - Quarter ${S.currentQuarter} Shot Chart Reset`);
+        renderShots();
+        renderPbp();
+        persistAdmin();
+        showMsg(`Cleared Q${S.currentQuarter} shot spots.`);
+      }
+
+      function snapshotUndo(){
+        S.undo.push({
+          admin: deep(S.admin),
+          ui: {
+            homeScore: E.homeScore.textContent,
+            awayScore: E.awayScore.textContent,
+            homeFouls: E.homeFouls.value,
+            awayFouls: E.awayFouls.value,
+            homeTO: E.homeTO.value,
+            awayTO: E.awayTO.value,
+            clock: E.clock.value,
+            status: E.status.value,
+            quarter: S.currentQuarter
+          }
+        });
+        if(S.undo.length > 50) S.undo.shift();
+      }
+
+      function undoLast(){
+        const prev = S.undo.pop();
+        if(!prev){ showMsg('Nothing to undo.', true); return; }
+        S.admin = prev.admin;
+        E.homeScore.textContent = prev.ui.homeScore;
+        E.awayScore.textContent = prev.ui.awayScore;
+        E.homeFouls.value = prev.ui.homeFouls;
+        E.awayFouls.value = prev.ui.awayFouls;
+        E.homeTO.value = prev.ui.homeTO;
+        E.awayTO.value = prev.ui.awayTO;
+        E.clock.value = prev.ui.clock;
+        E.status.value = prev.ui.status;
+        S.currentQuarter = prev.ui.quarter;
+        saveCore(false);
+        renderPbp();
+        renderShots();
+        showMsg('Undid last action.');
+      }
+
+      async function start(){
+        try{
+          if(window.SSNBackend?.isOperatorProtectionEnabled?.()){
+            await window.SSNBackend.requireOperatorSession();
+          }
+          await boot();
+        }catch(error){
+          const message = error instanceof Error ? error.message : String(error);
+          if(window.SSNBackend?.isOperatorProtectionEnabled?.()){
+            renderLocked(message);
+            return;
+          }
+          showMsg(`Failed to initialize: ${message}`, true);
+        }
+      }
+
+      start();
+    </script>
+  </body>
+</html>

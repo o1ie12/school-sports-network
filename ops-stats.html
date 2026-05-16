@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Live Stats Sheet</title>
+    <style>
+      body { font-family: Barlow, system-ui, sans-serif; margin: 16px; background: #f4f6fb; color: #12151d; }
+      h1 { margin: 0 0 12px; }
+      .row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; align-items: center; }
+      select, input, button, textarea { border: 1px solid #cfd6e5; border-radius: 8px; padding: 8px; font: inherit; }
+      button { cursor: pointer; font-weight: 700; }
+      button.primary { background: #c41016; color: #fff; border-color: #c41016; }
+      table { width: 100%; border-collapse: collapse; background: #fff; }
+      th, td { border: 1px solid #dbe1ec; padding: 6px; text-align: left; }
+      td input { width: 100%; border: 0; padding: 4px; background: transparent; }
+      .panel { background: #fff; border: 1px solid #dbe1ec; border-radius: 10px; padding: 10px; margin-bottom: 12px; }
+      .msg { font-weight: 700; font-size: 13px; }
+      .csv { width: 100%; min-height: 80px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    </style>
+  </head>
+  <body>
+    <h1>Live Stats Sheet</h1>
+    <div class="panel">
+      <div class="row">
+        <label>Game: <select id="gameSelect"></select></label>
+        <button id="loadBtn">Load Rows</button>
+        <button id="addRowBtn">Add Row</button>
+        <button id="saveBtn" class="primary">Save to Website</button>
+        <button id="downloadBtn">Download CSV</button>
+      </div>
+      <div class="row">
+        <label>CSV File: <input type="file" id="csvFile" accept=".csv" /></label>
+      </div>
+      <textarea id="csvInput" class="csv" placeholder="Paste CSV here (optional). Header: playerId,player,teamId,min,pts,reb,ast,stl,blk,tov,pf,plusMinus,fgPct,threePct,ftPct,tsPct,usg"></textarea>
+      <div class="row">
+        <button id="importCsvBtn">Import CSV Text</button>
+      </div>
+      <p id="msg" class="msg"></p>
+    </div>
+
+    <div class="panel" style="overflow:auto;">
+      <table id="statsTable">
+        <thead>
+          <tr>
+            <th>playerId</th><th>player</th><th>teamId</th><th>min</th><th>pts</th><th>reb</th><th>ast</th><th>stl</th><th>blk</th><th>tov</th><th>pf</th><th>plusMinus</th><th>fgPct</th><th>threePct</th><th>ftPct</th><th>tsPct</th><th>usg</th><th>Delete</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="supabase-config.js"></script>
+    <script src="backend-sync.js"></script>
+    <script>
+      const STORAGE_ADMIN = 'schoolSportsAdminData';
+      const STORAGE_GAME = 'gameState';
+      const COLS = ['playerId','player','teamId','min','pts','reb','ast','stl','blk','tov','pf','plusMinus','fgPct','threePct','ftPct','tsPct','usg'];
+
+      let baseData = null;
+      let adminData = {};
+
+      const gameSelect = document.getElementById('gameSelect');
+      const tbody = document.querySelector('#statsTable tbody');
+      const msg = document.getElementById('msg');
+
+      function showMsg(text, err=false){ msg.textContent=text; msg.style.color = err ? '#b11417' : '#0f7f45'; }
+      function renderLocked(message){
+        document.body.innerHTML = `
+          <div class="panel">
+            <h1>Operator Access Required</h1>
+            <p>This stats sheet is only available to signed-in operators.</p>
+            <p>${String(message || 'Sign-in is required.')
+              .replaceAll('&','&amp;')
+              .replaceAll('<','&lt;')
+              .replaceAll('>','&gt;')
+              .replaceAll('"','&quot;')}</p>
+            <p><a href="./index.html#/home">Return to public site</a></p>
+          </div>
+        `;
+      }
+
+      async function boot(){
+        baseData = await loadBase();
+        adminData = readJson(STORAGE_ADMIN, {});
+        fillGames();
+        loadRows();
+      }
+
+      async function loadBase(){
+        if (window.SSNBackend?.enabled) {
+          const remote = await window.SSNBackend.bootstrap();
+          return {
+            teams: remote.teams || [],
+            players: remote.players || [],
+            games: remote.games || [],
+            boxScores: remote.boxScores || {}
+          };
+        }
+        const [teams, players, games, boxScores] = await Promise.all([
+          fetch('data/teams.json').then(r=>r.json()),
+          fetch('data/players.json').then(r=>r.json()),
+          fetch('data/games.json').then(r=>r.json()),
+          fetch('data/boxscores.json').then(r=>r.json())
+        ]);
+        return {teams, players, games, boxScores};
+      }
+
+      function effectiveGames(){ return Array.isArray(adminData.games) ? adminData.games : baseData.games; }
+      function effectiveBox(){ return adminData.boxScores && typeof adminData.boxScores==='object' ? adminData.boxScores : baseData.boxScores; }
+
+      function fillGames(){
+        const games = effectiveGames();
+        const active = gameSelect.value;
+        gameSelect.innerHTML = games
+          .map((g)=>{
+            const label = g.displayName || `${g.id}: ${g.away?.team||'Away'} @ ${g.home?.team||'Home'}`;
+            return `<option value="${g.id}">${label}</option>`;
+          })
+          .join('');
+        if (active && games.some((g) => g.id === active)) {
+          gameSelect.value = active;
+        }
+      }
+
+
+      function rowTemplate(row={}){
+        const tr = document.createElement('tr');
+        COLS.forEach(c=>{
+          const td = document.createElement('td');
+          const inp = document.createElement('input');
+          inp.value = row[c] ?? '';
+          td.appendChild(inp);
+          tr.appendChild(td);
+        });
+        const tdDel = document.createElement('td');
+        const del = document.createElement('button');
+        del.textContent = 'X';
+        del.addEventListener('click',()=>tr.remove());
+        tdDel.appendChild(del);
+        tr.appendChild(tdDel);
+        return tr;
+      }
+
+      function loadRows(){
+        const gid = gameSelect.value;
+        const rows = (effectiveBox()[gid] || []);
+        tbody.innerHTML = '';
+        rows.forEach(r=>tbody.appendChild(rowTemplate(r)));
+        showMsg(`Loaded ${rows.length} rows for ${gid}`);
+      }
+
+      function parseTable(){
+        return [...tbody.querySelectorAll('tr')].map(tr=>{
+          const cells = [...tr.querySelectorAll('td')].slice(0,COLS.length);
+          const obj = {};
+          cells.forEach((td,i)=>obj[COLS[i]] = td.querySelector('input').value.trim());
+          ['min','pts','reb','ast','stl','blk','tov','pf'].forEach(k=>obj[k]=toInt(obj[k]));
+          ['plusMinus','fgPct','threePct','ftPct','tsPct','usg'].forEach(k=>obj[k]=toNum(obj[k]));
+          return obj;
+        }).filter(r=>r.playerId || r.player);
+      }
+
+      function importCsv(text){
+        const lines = text.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+        if(!lines.length) return;
+        const headers = lines[0].split(',').map(h=>h.trim());
+        const rows = lines.slice(1).map(line=>{
+          const vals = splitCsv(line);
+          const o = {};
+          headers.forEach((h,i)=>o[h] = vals[i] ?? '');
+          return o;
+        });
+        tbody.innerHTML = '';
+        rows.forEach(r=>tbody.appendChild(rowTemplate(r)));
+        showMsg(`Imported ${rows.length} CSV rows`);
+      }
+
+      function splitCsv(line){
+        const out=[]; let cur=''; let q=false;
+        for(let i=0;i<line.length;i++){
+          const ch=line[i];
+          if(ch==='"'){ q=!q; continue; }
+          if(ch===',' && !q){ out.push(cur); cur=''; continue; }
+          cur+=ch;
+        }
+        out.push(cur);
+        return out.map(v=>v.trim());
+      }
+
+      function save(){
+        const gid = gameSelect.value;
+        const rows = parseTable();
+        const next = readJson(STORAGE_ADMIN, {});
+        const box = next.boxScores && typeof next.boxScores==='object' ? next.boxScores : (baseData.boxScores || {});
+        box[gid] = rows;
+        next.boxScores = box;
+
+        const games = Array.isArray(next.games) ? next.games : [...(baseData.games||[])];
+        const gidx = games.findIndex(g=>g.id===gid);
+        if(gidx>=0 && rows.length){
+          const topPts=[...rows].sort((a,b)=>(b.pts||0)-(a.pts||0))[0];
+          const topReb=[...rows].sort((a,b)=>(b.reb||0)-(a.reb||0))[0];
+          games[gidx] = {...games[gidx], leaders: `${topPts.player||topPts.playerId} ${topPts.pts||0} PTS, ${topReb.player||topReb.playerId} ${topReb.reb||0} REB`};
+        }
+        next.games = games;
+
+        localStorage.setItem(STORAGE_ADMIN, JSON.stringify(next));
+        adminData = next;
+        showMsg(`Saved ${rows.length} rows for ${gid}. Website tabs will sync automatically.`);
+
+        if (window.SSNBackend?.enabled) {
+          window.SSNBackend.pushBoxScores(gid, rows).catch((error) => {
+            console.error('Failed to sync box scores to backend.', error);
+            showMsg(`Saved locally, but backend sync failed: ${error.message}`, true);
+          });
+        }
+      }
+
+      function exportCsvText(rows){
+        const out = [COLS.join(',')];
+        rows.forEach((row)=>{
+          const vals = COLS.map((key)=>{
+            const value = String(row[key] ?? '');
+            return /[",\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+          });
+          out.push(vals.join(','));
+        });
+        return out.join('\n');
+      }
+
+      function downloadCurrentCsv(){
+        const gid = gameSelect.value;
+        if(!gid){
+          showMsg('Select a game first.', true);
+          return;
+        }
+        const rows = parseTable();
+        const game = effectiveGames().find(g=>g.id===gid);
+        const away = (game?.away?.team || 'away').replace(/\s+/g, '_');
+        const home = (game?.home?.team || 'home').replace(/\s+/g, '_');
+        const fileName = `${gid}_${away}_at_${home}_stats.csv`;
+        const blob = new Blob([exportCsvText(rows)], { type: 'text/csv;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showMsg(`Downloaded CSV for ${gid}`);
+      }
+
+      function syncFromStorage(){
+        adminData = readJson(STORAGE_ADMIN, {});
+        fillGames();
+        loadRows();
+      }
+
+      function readJson(key, fallback){
+        try{ const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; }catch{ return fallback; }
+      }
+      function toInt(v){ const n=parseInt(v,10); return Number.isFinite(n)&&n>=0?n:0; }
+      function toNum(v){ const n=parseFloat(v); return Number.isFinite(n)?n:0; }
+
+      document.getElementById('loadBtn').addEventListener('click', loadRows);
+      document.getElementById('addRowBtn').addEventListener('click', ()=>tbody.appendChild(rowTemplate({})));
+      document.getElementById('saveBtn').addEventListener('click', save);
+      document.getElementById('downloadBtn').addEventListener('click', downloadCurrentCsv);
+      document.getElementById('importCsvBtn').addEventListener('click', ()=>importCsv(document.getElementById('csvInput').value));
+      document.getElementById('csvFile').addEventListener('change', async (e)=>{
+        const file=e.target.files?.[0]; if(!file) return;
+        importCsv(await file.text());
+      });
+      gameSelect.addEventListener('change', loadRows);
+      window.addEventListener('storage', (e)=>{
+        if(e.key !== STORAGE_ADMIN && e.key !== STORAGE_GAME) return;
+        syncFromStorage();
+      });
+
+      async function start(){
+        try{
+          if(window.SSNBackend?.isOperatorProtectionEnabled?.()){
+            await window.SSNBackend.requireOperatorSession();
+          }
+          await boot();
+        }catch(error){
+          const message = error instanceof Error ? error.message : String(error);
+          if(window.SSNBackend?.isOperatorProtectionEnabled?.()){
+            renderLocked(message);
+            return;
+          }
+          showMsg(`Failed to load data: ${message}`, true);
+        }
+      }
+
+      start();
+    </script>
+  </body>
+</html>
